@@ -1,0 +1,111 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from orderhub.db import get_db
+from orderhub.models import Order, OrderLine, Product, User
+from orderhub.security import current_user
+
+router = APIRouter(prefix="/orders")
+
+
+class LineIn(BaseModel):
+    sku: str
+    quantity: int
+
+
+class OrderIn(BaseModel):
+    merchant_id: uuid.UUID | None = None
+    external_ref: str | None = None
+    lines: list[LineIn]
+    ship_to: dict
+    notes: str | None = None
+
+
+def order_to_dict(order: Order) -> dict:
+    return {
+        "id": str(order.id),
+        "order_number": order.order_number,
+        "merchant_id": str(order.merchant_id),
+        "external_ref": order.external_ref,
+        "status": order.status,
+        "lines": [
+            {
+                "sku": line.sku,
+                "name": line.name,
+                "quantity": line.quantity,
+                "unit_price_cents": line.unit_price_cents,
+                "line_total_cents": line.line_total_cents,
+            }
+            for line in order.lines
+        ],
+        "subtotal_cents": order.subtotal_cents,
+        "total_cents": order.total_cents,
+        "currency": order.currency,
+        "ship_to": order.ship_to,
+        "notes": order.notes,
+        "created_at": order.created_at.isoformat(),
+    }
+
+
+def _next_order_number(db: Session) -> str:
+    count = db.scalar(select(func.count()).select_from(Order)) or 0
+    return f"PO-{count + 1:06d}"
+
+
+@router.post("", status_code=201)
+def create_order(body: OrderIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    merchant_id = body.merchant_id if user.role == "staff" else user.merchant_id
+    if merchant_id is None:
+        raise HTTPException(422, "merchant_id is required")
+    lines = []
+    for index, line in enumerate(body.lines):
+        product = db.scalar(
+            select(Product).where(Product.merchant_id == merchant_id, Product.sku == line.sku, Product.active)
+        )
+        if product is None:
+            raise HTTPException(422, f"unknown SKU {line.sku}")
+        lines.append(
+            OrderLine(
+                position=index,
+                sku=product.sku,
+                name=product.name,
+                quantity=line.quantity,
+                unit_price_cents=product.unit_price_cents,
+                line_total_cents=product.unit_price_cents,
+            )
+        )
+    subtotal = sum(line.line_total_cents for line in lines)
+    order = Order(
+        order_number=_next_order_number(db),
+        merchant_id=merchant_id,
+        external_ref=body.external_ref,
+        subtotal_cents=subtotal,
+        total_cents=subtotal,
+        currency="EUR",
+        ship_to=body.ship_to,
+        notes=body.notes,
+        lines=lines,
+    )
+    db.add(order)
+    db.commit()
+    return order_to_dict(order)
+
+
+@router.get("")
+def list_orders(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    stmt = select(Order).order_by(Order.created_at.desc())
+    if user.role != "staff":
+        stmt = stmt.where(Order.merchant_id == user.merchant_id)
+    return [order_to_dict(o) for o in db.scalars(stmt)]
+
+
+@router.get("/{order_id}")
+def get_order(order_id: uuid.UUID, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    order = db.get(Order, order_id)
+    if order is None or (user.role != "staff" and order.merchant_id != user.merchant_id):
+        raise HTTPException(404, "order not found")
+    return order_to_dict(order)
