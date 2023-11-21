@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from orderhub.db import get_db
+from orderhub.inventory import service as stock
 from orderhub.models import Order, OrderLine, Product, User
 from orderhub.security import current_user
 
@@ -56,6 +57,16 @@ def _next_order_number(db: Session) -> str:
     return f"PO-{count + 1:06d}"
 
 
+def try_reserve(db: Session, order: Order) -> bool:
+    try:
+        stock.reserve(db, order.merchant_id, [(line.sku, line.quantity) for line in order.lines])
+    except stock.InsufficientStock:
+        order.status = "on_hold"
+        return False
+    order.status = "confirmed"
+    return True
+
+
 @router.post("", status_code=201)
 def create_order(body: OrderIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     merchant_id = body.merchant_id if user.role == "staff" else user.merchant_id
@@ -91,6 +102,8 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
         lines=lines,
     )
     db.add(order)
+    db.flush()
+    try_reserve(db, order)
     db.commit()
     return order_to_dict(order)
 
