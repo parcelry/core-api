@@ -16,3 +16,9 @@ uvicorn orderhub.app:app --reload --port 8080
 ```
 
 The API is then on http://localhost:8080, interactive docs on `/docs`.
+
+## Tests
+
+```
+pytest
+```
