@@ -9,6 +9,7 @@ from orderhub.db import get_db
 from orderhub.inventory import service as stock
 from orderhub.models import Order, OrderLine, Product, User
 from orderhub.security import current_user
+from orderhub.shipping import labels
 
 router = APIRouter(prefix="/orders")
 
@@ -64,6 +65,7 @@ def try_reserve(db: Session, order: Order) -> bool:
         order.status = "on_hold"
         return False
     order.status = "confirmed"
+    labels.create_shipment(db, order)
     return True
 
 
