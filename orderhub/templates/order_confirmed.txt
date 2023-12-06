@@ -1,0 +1,7 @@
+Hello $merchant_name,
+
+order $order_number has been confirmed and is being prepared for shipment.
+
+Order total: $total
+
+-- Parcelry
