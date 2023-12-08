@@ -88,7 +88,7 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
                 name=product.name,
                 quantity=line.quantity,
                 unit_price_cents=product.unit_price_cents,
-                line_total_cents=product.unit_price_cents,
+                line_total_cents=product.unit_price_cents * line.quantity,
             )
         )
     subtotal = sum(line.line_total_cents for line in lines)

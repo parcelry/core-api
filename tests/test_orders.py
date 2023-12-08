@@ -42,14 +42,14 @@ def test_login_rejects_bad_password():
 
 def test_create_and_get_order(merchant_headers):
     body = {
-        "lines": [{"sku": "TENT-2P", "quantity": 1}],
+        "lines": [{"sku": "TENT-2P", "quantity": 2}],
         "ship_to": {"name": "Jamie Rivera", "line1": "Keizersgracht 12", "city": "Amsterdam", "country": "NL"},
     }
     created = client.post("/api/orders", json=body, headers=merchant_headers)
     assert created.status_code == 201
     order = created.json()
     assert order["status"] == "on_hold"
-    assert order["total_cents"] == 12900
+    assert order["total_cents"] == 25800
     fetched = client.get(f"/api/orders/{order['id']}", headers=merchant_headers)
     assert fetched.json()["order_number"] == order["order_number"]
 
