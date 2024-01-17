@@ -1,14 +1,16 @@
+import hashlib
 import time
 import uuid
 
 import jwt
 from fastapi import Depends, HTTPException, Request
 from passlib.context import CryptContext
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from orderhub.config import settings
 from orderhub.db import get_db
-from orderhub.models import User
+from orderhub.models import ApiKey, User
 
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -37,7 +39,20 @@ def create_token(user: User) -> str:
     return jwt.encode(claims, settings.jwt_secret, algorithm="HS256")
 
 
+def _user_for_api_key(db: Session, key: str) -> User:
+    row = db.scalar(
+        select(ApiKey).where(ApiKey.key_hash == hashlib.sha256(key.encode()).hexdigest(), ApiKey.revoked_at.is_(None))
+    )
+    if row is None:
+        raise HTTPException(401, "invalid API key")
+    # a key acts as a merchant admin of its merchant
+    return User(id=row.created_by, email="", role="merchant_admin", merchant_id=row.merchant_id, active=True)
+
+
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    api_key = request.headers.get("x-api-key")
+    if api_key:
+        return _user_for_api_key(db, api_key)
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer "):
         raise HTTPException(401, "authentication required")
