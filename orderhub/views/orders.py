@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from orderhub import events
 from orderhub.db import get_db
 from orderhub.inventory import service as stock
 from orderhub.models import Order, OrderLine, Product, User
@@ -107,6 +108,7 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
     db.flush()
     try_reserve(db, order)
     db.commit()
+    events.publish("order.created", {"order_id": str(order.id), "order_number": order.order_number})
     return order_to_dict(order)
 
 
