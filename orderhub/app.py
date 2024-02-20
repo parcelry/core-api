@@ -1,12 +1,11 @@
-import logging
-
 from fastapi import FastAPI
+from parcelry_common import logging as common_logging
 
 from orderhub import __version__
 from orderhub.config import settings
 from orderhub.views import api_keys, auth, merchants, orders, products, shipments, stock
 
-logging.basicConfig(level=settings.log_level)
+common_logging.setup(settings.log_level)
 
 app = FastAPI(title="orderhub", version=__version__)
 
