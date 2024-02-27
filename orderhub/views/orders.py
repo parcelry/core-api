@@ -2,13 +2,13 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from orderhub import events
 from orderhub.db import get_db
 from orderhub.inventory import service as stock
-from orderhub.models import Order, OrderLine, Product, User
+from orderhub.models import Order, OrderEvent, OrderLine, Product, User
 from orderhub.security import current_user
 from orderhub.shipping import labels
 
@@ -55,8 +55,8 @@ def order_to_dict(order: Order) -> dict:
 
 
 def _next_order_number(db: Session) -> str:
-    count = db.scalar(select(func.count()).select_from(Order)) or 0
-    return f"PO-{count + 1:06d}"
+    seq = db.execute(text("SELECT nextval('order_number_seq')")).scalar_one()
+    return f"PO-{seq:06d}"
 
 
 def try_reserve(db: Session, order: Order) -> bool:
@@ -106,6 +106,7 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
     )
     db.add(order)
     db.flush()
+    db.add(OrderEvent(order_id=order.id, type="order.created", message=f"Order created by {user.email}"))
     try_reserve(db, order)
     db.commit()
     events.publish("order.created", {"order_id": str(order.id), "order_number": order.order_number})
@@ -118,6 +119,15 @@ def list_orders(user: User = Depends(current_user), db: Session = Depends(get_db
     if user.role != "staff":
         stmt = stmt.where(Order.merchant_id == user.merchant_id)
     return [order_to_dict(o) for o in db.scalars(stmt)]
+
+
+@router.get("/{order_id}/events")
+def order_events(order_id: uuid.UUID, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    order = db.get(Order, order_id)
+    if order is None or (user.role != "staff" and order.merchant_id != user.merchant_id):
+        raise HTTPException(404, "order not found")
+    events_ = db.scalars(select(OrderEvent).where(OrderEvent.order_id == order.id).order_by(OrderEvent.created_at))
+    return [{"type": e.type, "message": e.message, "created_at": e.created_at.isoformat()} for e in events_]
 
 
 @router.get("/{order_id}")
