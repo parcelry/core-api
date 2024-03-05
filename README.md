@@ -17,6 +17,15 @@ uvicorn orderhub.app:app --reload --port 8080
 
 The API is then on http://localhost:8080, interactive docs on `/docs`.
 
+### Scheduled jobs
+
+Periodic jobs (on-hold retry, nightly CSV export) are run by
+Celery beat. Start a beat process next to the worker:
+
+```
+celery -A orderhub.tasks beat -l info
+```
+
 ## Tests
 
 ```
