@@ -1,6 +1,7 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 from orderhub import events
 from orderhub.db import get_db
 from orderhub.inventory import service as stock
-from orderhub.models import Order, OrderEvent, OrderLine, Product, User
+from orderhub.models import IdempotencyKey, Order, OrderEvent, OrderLine, Product, User
 from orderhub.security import current_user
 from orderhub.shipping import labels
 
@@ -71,10 +72,25 @@ def try_reserve(db: Session, order: Order) -> bool:
 
 
 @router.post("", status_code=201)
-def create_order(body: OrderIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_order(
+    body: OrderIn,
+    response: Response,
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
     merchant_id = body.merchant_id if user.role == "staff" else user.merchant_id
     if merchant_id is None:
         raise HTTPException(422, "merchant_id is required")
+    if idempotency_key:
+        seen = db.scalar(
+            select(IdempotencyKey).where(
+                IdempotencyKey.merchant_id == merchant_id, IdempotencyKey.key == idempotency_key
+            )
+        )
+        if seen is not None:
+            response.status_code = 200
+            return order_to_dict(db.get(Order, seen.order_id))
     lines = []
     for index, line in enumerate(body.lines):
         product = db.scalar(
@@ -107,6 +123,15 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
     db.add(order)
     db.flush()
     db.add(OrderEvent(order_id=order.id, type="order.created", message=f"Order created by {user.email}"))
+    if idempotency_key:
+        db.add(
+            IdempotencyKey(
+                merchant_id=merchant_id,
+                key=idempotency_key,
+                order_id=order.id,
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            )
+        )
     try_reserve(db, order)
     db.commit()
     events.publish("order.created", {"order_id": str(order.id), "order_number": order.order_number})
