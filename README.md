@@ -26,6 +26,12 @@ Celery beat. Start a beat process next to the worker:
 celery -A orderhub.tasks beat -l info
 ```
 
+The worker publishes outbox events:
+
+```
+python -m orderhub.worker
+```
+
 ## Tests
 
 ```

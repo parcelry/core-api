@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from orderhub import events
+from orderhub import outbox
 from orderhub.db import get_db
 from orderhub.inventory import service as stock
 from orderhub.models import IdempotencyKey, Order, OrderEvent, OrderLine, Product, User
@@ -133,8 +133,8 @@ def create_order(
             )
         )
     try_reserve(db, order)
+    outbox.enqueue(db, "order.created", {"order_id": str(order.id), "order_number": order.order_number})
     db.commit()
-    events.publish("order.created", {"order_id": str(order.id), "order_number": order.order_number})
     return order_to_dict(order)
 
 
