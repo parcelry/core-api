@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -6,12 +7,13 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from orderhub import outbox
+from orderhub import clients, outbox
 from orderhub.db import get_db
-from orderhub.inventory import service as stock
 from orderhub.models import IdempotencyKey, Order, OrderEvent, OrderLine, Product, User
 from orderhub.security import current_user
 from orderhub.shipping import labels
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/orders")
 
@@ -50,6 +52,8 @@ def order_to_dict(order: Order) -> dict:
         "total_cents": order.total_cents,
         "currency": order.currency,
         "ship_to": order.ship_to,
+        "reservation_id": order.reservation_id,
+        "warehouse_code": order.warehouse_code,
         "notes": order.notes,
         "created_at": order.created_at.isoformat(),
     }
@@ -61,12 +65,34 @@ def _next_order_number(db: Session) -> str:
 
 
 def try_reserve(db: Session, order: Order) -> bool:
+    lines = [{"sku": line.sku, "quantity": line.quantity} for line in order.lines]
+    order.reservation_attempts += 1
+    order.last_reservation_attempt_at = datetime.now(timezone.utc)
     try:
-        stock.reserve(db, order.merchant_id, [(line.sku, line.quantity) for line in order.lines])
-    except stock.InsufficientStock:
+        reservation = clients.reserve(str(order.id), str(order.merchant_id), lines)
+    except clients.InsufficientStock:
         order.status = "on_hold"
         return False
+    except Exception:
+        # inventory is down; the order stays pending and the worker retries
+        log.exception("reservation failed for %s", order.order_number)
+        return False
     order.status = "confirmed"
+    order.reservation_id = reservation["reservation_id"]
+    order.warehouse_code = reservation["warehouse_code"]
+    outbox.enqueue(
+        db,
+        "order.confirmed",
+        {
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "customer_id": str(order.merchant_id),
+            "reservation_id": order.reservation_id,
+            "warehouse_code": order.warehouse_code,
+            "lines": lines,
+            "ship_to": order.ship_to,
+        },
+    )
     labels.create_shipment(db, order)
     return True
 
