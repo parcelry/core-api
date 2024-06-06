@@ -154,22 +154,6 @@ class ProcessedEvent(Base):
     processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class StockLevel(Base):
-    __tablename__ = "stock_levels"
-    __table_args__ = (UniqueConstraint("merchant_id", "sku", "warehouse_code", name="uq_stock_levels"),)
-
-    id: Mapped[uuid.UUID] = _pk()
-    merchant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("merchants.id"))
-    sku: Mapped[str] = mapped_column(String(64))
-    warehouse_code: Mapped[str] = mapped_column(String(16))
-    on_hand: Mapped[int] = mapped_column(Integer, default=0)
-    reserved: Mapped[int] = mapped_column(Integer, default=0)
-
-    @property
-    def available(self) -> int:
-        return self.on_hand - self.reserved
-
-
 class Shipment(Base):
     __tablename__ = "shipments"
 
