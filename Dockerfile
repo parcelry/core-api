@@ -16,6 +16,8 @@ COPY alembic.ini .
 COPY alembic ./alembic
 COPY orderhub ./orderhub
 
+LABEL org.opencontainers.image.source=https://github.com/parcelry/core-api
+
 EXPOSE 8080
 
 CMD ["uvicorn", "orderhub.app:app", "--host", "0.0.0.0", "--port", "8080"]
