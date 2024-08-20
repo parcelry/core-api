@@ -1,4 +1,4 @@
-"""Background worker: outbox publisher and on-hold retry.
+"""Background worker: outbox publisher, event consumer and on-hold retry.
 
     python -m orderhub.worker
 """
@@ -6,12 +6,13 @@
 import logging
 import os
 import signal
+import threading
 import time
 
 from parcelry_common import logging as common_logging
-from parcelry_common.events import Publisher
+from parcelry_common.events import Consumer, Publisher
 
-from orderhub import outbox
+from orderhub import consumers, outbox
 from orderhub.db import SessionLocal
 from orderhub.models import Order
 from orderhub.views.orders import try_reserve
@@ -36,11 +37,18 @@ def retry_on_hold() -> None:
         db.commit()
 
 
+def _on_event(event) -> None:
+    with SessionLocal() as db:
+        consumers.handle(db, event)
+
+
 def main() -> None:
     common_logging.setup(os.environ.get("LOG_LEVEL", "INFO"))
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     publisher = Publisher(AMQP_URL)
+    consumer = Consumer(AMQP_URL, consumers.QUEUE, consumers.BINDINGS, _on_event)
+    threading.Thread(target=consumer.run_forever, name="consumer", daemon=True).start()
     last_retry = 0.0
     log.info("worker started")
     while _running:
@@ -54,6 +62,7 @@ def main() -> None:
             log.exception("worker iteration failed")
             time.sleep(5)
         time.sleep(1)
+    consumer.stop()
     publisher.close()
     log.info("worker stopped")
 

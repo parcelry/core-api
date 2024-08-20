@@ -11,7 +11,6 @@ from orderhub import clients, outbox
 from orderhub.db import get_db
 from orderhub.models import IdempotencyKey, Order, OrderEvent, OrderLine, Product, User
 from orderhub.security import current_user
-from orderhub.shipping import labels
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +53,8 @@ def order_to_dict(order: Order) -> dict:
         "ship_to": order.ship_to,
         "reservation_id": order.reservation_id,
         "warehouse_code": order.warehouse_code,
+        "carrier": order.carrier,
+        "tracking_number": order.tracking_number,
         "notes": order.notes,
         "created_at": order.created_at.isoformat(),
     }
@@ -93,7 +94,6 @@ def try_reserve(db: Session, order: Order) -> bool:
             "ship_to": order.ship_to,
         },
     )
-    labels.create_shipment(db, order)
     return True
 
 
