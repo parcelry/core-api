@@ -3,7 +3,7 @@ from parcelry_common import logging as common_logging
 
 from orderhub import __version__
 from orderhub.config import settings
-from orderhub.views import api_keys, auth, internal, merchants, orders, products, shipments
+from orderhub.views import api_keys, auth, internal, merchants, orders, products
 
 common_logging.setup(settings.log_level)
 
@@ -14,7 +14,6 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(merchants.router, prefix="/api")
 app.include_router(products.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
-app.include_router(shipments.router, prefix="/api")
 app.include_router(internal.router)
 
 
