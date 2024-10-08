@@ -30,7 +30,7 @@ def create_token(user: User) -> str:
     claims = {
         "sub": str(user.id),
         "email": user.email,
-        "merchant_id": str(user.merchant_id) if user.merchant_id else None,
+        "customer_id": str(user.customer_id) if user.customer_id else None,
         "role": user.role,
         "iat": now,
         "exp": now + settings.jwt_ttl_seconds,
@@ -45,8 +45,8 @@ def _user_for_api_key(db: Session, key: str) -> User:
     )
     if row is None:
         raise HTTPException(401, "invalid API key")
-    # a key acts as a merchant admin of its merchant
-    return User(id=row.created_by, email="", role="merchant_admin", merchant_id=row.merchant_id, active=True)
+    # a key acts as a customer admin of its customer
+    return User(id=row.created_by, email="", role="customer_admin", customer_id=row.customer_id, active=True)
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:

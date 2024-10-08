@@ -22,10 +22,10 @@ def inventory() -> InternalClient:
     return _inventory
 
 
-def reserve(order_id: str, merchant_id: str, lines: list[dict]) -> dict:
+def reserve(order_id: str, customer_id: str, lines: list[dict]) -> dict:
     try:
         return inventory().post(
-            "/internal/reservations", json={"order_id": order_id, "customer_id": merchant_id, "lines": lines}
+            "/internal/reservations", json={"order_id": order_id, "customer_id": customer_id, "lines": lines}
         )
     except ServiceError as exc:
         if exc.status == 409:

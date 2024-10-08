@@ -1,6 +1,6 @@
 """Nightly CSV export of the previous day's orders.
 
-Writes one file per merchant into EXPORT_DIR; the files are picked up by
+Writes one file per customer into EXPORT_DIR; the files are picked up by
 the SFTP sync on the reporting host.
 
     python -m orderhub.jobs.csv_export [YYYY-MM-DD]
@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from orderhub.db import SessionLocal
-from orderhub.models import Merchant, Order
+from orderhub.models import Customer, Order
 
 log = logging.getLogger(__name__)
 
@@ -43,17 +43,17 @@ def export_day(day: date, export_dir: str = EXPORT_DIR) -> list[Path]:
     end = start + timedelta(days=1)
     written: list[Path] = []
     with SessionLocal() as db:
-        for merchant in db.scalars(select(Merchant).where(Merchant.status == "active")):
+        for customer in db.scalars(select(Customer).where(Customer.status == "active")):
             orders = list(
                 db.scalars(
                     select(Order)
-                    .where(Order.merchant_id == merchant.id, Order.created_at >= start, Order.created_at < end)
+                    .where(Order.customer_id == customer.id, Order.created_at >= start, Order.created_at < end)
                     .order_by(Order.created_at)
                 )
             )
             if not orders:
                 continue
-            target = Path(export_dir) / merchant.slug / f"orders-{day.isoformat()}.csv"
+            target = Path(export_dir) / customer.slug / f"orders-{day.isoformat()}.csv"
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open("w", newline="") as handle:
                 writer = csv.writer(handle)

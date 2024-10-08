@@ -14,7 +14,7 @@ router = APIRouter(prefix="/products")
 
 
 class ProductIn(BaseModel):
-    merchant_id: uuid.UUID | None = None
+    customer_id: uuid.UUID | None = None
     sku: str
     name: str
     description: str | None = None
@@ -26,7 +26,7 @@ class ProductIn(BaseModel):
 def _product(p: Product) -> dict:
     return {
         "id": str(p.id),
-        "merchant_id": str(p.merchant_id),
+        "customer_id": str(p.customer_id),
         "sku": p.sku,
         "name": p.name,
         "description": p.description,
@@ -41,16 +41,16 @@ def _product(p: Product) -> dict:
 def list_products(user: User = Depends(current_user), db: Session = Depends(get_db)):
     stmt = select(Product).order_by(Product.sku)
     if user.role != "staff":
-        stmt = stmt.where(Product.merchant_id == user.merchant_id)
+        stmt = stmt.where(Product.customer_id == user.customer_id)
     return [_product(p) for p in db.scalars(stmt)]
 
 
 @router.post("", status_code=201)
 def create_product(body: ProductIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    merchant_id = body.merchant_id if user.role == "staff" else user.merchant_id
-    if merchant_id is None:
-        raise HTTPException(422, "merchant_id is required")
-    product = Product(merchant_id=merchant_id, **body.model_dump(exclude={"merchant_id"}))
+    customer_id = body.customer_id if user.role == "staff" else user.customer_id
+    if customer_id is None:
+        raise HTTPException(422, "customer_id is required")
+    product = Product(customer_id=customer_id, **body.model_dump(exclude={"customer_id"}))
     db.add(product)
     try:
         db.commit()

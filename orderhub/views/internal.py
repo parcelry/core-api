@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from orderhub.db import get_db
-from orderhub.models import Merchant, Order
+from orderhub.models import Customer, Order
 from orderhub.views.orders import order_to_dict
 
 INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "")
@@ -24,21 +24,21 @@ def get_order(order_id: uuid.UUID, db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if order is None:
         raise HTTPException(404, "order not found")
-    merchant = db.get(Merchant, order.merchant_id)
+    customer = db.get(Customer, order.customer_id)
     body = order_to_dict(order)
-    body["customer"] = {"id": str(merchant.id), "name": merchant.name, "contact_email": merchant.contact_email}
+    body["customer"] = {"id": str(customer.id), "name": customer.name, "contact_email": customer.contact_email}
     return body
 
 
-@router.get("/customers/{merchant_id}")
-def get_merchant(merchant_id: uuid.UUID, db: Session = Depends(get_db)):
-    merchant = db.get(Merchant, merchant_id)
-    if merchant is None:
+@router.get("/customers/{customer_id}")
+def get_customer(customer_id: uuid.UUID, db: Session = Depends(get_db)):
+    customer = db.get(Customer, customer_id)
+    if customer is None:
         raise HTTPException(404, "customer not found")
     return {
-        "id": str(merchant.id),
-        "name": merchant.name,
-        "slug": merchant.slug,
-        "contact_email": merchant.contact_email,
-        "status": merchant.status,
+        "id": str(customer.id),
+        "name": customer.name,
+        "slug": customer.slug,
+        "contact_email": customer.contact_email,
+        "status": customer.status,
     }
