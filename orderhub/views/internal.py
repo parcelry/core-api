@@ -26,7 +26,15 @@ def get_order(order_id: uuid.UUID, db: Session = Depends(get_db)):
         raise HTTPException(404, "order not found")
     customer = db.get(Customer, order.customer_id)
     body = order_to_dict(order)
-    body["customer"] = {"id": str(customer.id), "name": customer.name, "contact_email": customer.contact_email}
+    body["customer"] = {
+        "id": str(customer.id),
+        "name": customer.name,
+        "contact_email": customer.contact_email,
+        "shipping_prefs": {
+            "preferred_carrier": customer.preferred_carrier,
+            "default_service_level": customer.default_service_level,
+        },
+    }
     return body
 
 

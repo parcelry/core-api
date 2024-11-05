@@ -22,6 +22,8 @@ class Customer(Base):
     slug: Mapped[str] = mapped_column(String(80), unique=True)
     contact_email: Mapped[str] = mapped_column(String(320))
     status: Mapped[str] = mapped_column(String(20), default="active")
+    preferred_carrier: Mapped[str | None] = mapped_column(String(40))
+    default_service_level: Mapped[str] = mapped_column(String(20), default="standard")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -51,6 +53,9 @@ class Product(Base):
     unit_price_cents: Mapped[int] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3), default="EUR")
     weight_grams: Mapped[int] = mapped_column(Integer, default=0)
+    length_mm: Mapped[int | None] = mapped_column(Integer)
+    width_mm: Mapped[int | None] = mapped_column(Integer)
+    height_mm: Mapped[int | None] = mapped_column(Integer)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
