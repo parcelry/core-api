@@ -1,9 +1,9 @@
 """Nightly CSV export of the previous day's orders.
 
-Writes one file per customer into EXPORT_DIR; the files are picked up by
+Writes one file per customer into EXPORT_DIR; the files were picked up by
 the SFTP sync on the reporting host.
 
-    python -m orderhub.jobs.csv_export [YYYY-MM-DD]
+    python -m orderhub.jobs.legacy_csv_export [YYYY-MM-DD]
 """
 
 import csv
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from orderhub.db import SessionLocal
+from orderhub.db import session_scope
 from orderhub.models import Customer, Order
 
 log = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ def export_day(day: date, export_dir: str = EXPORT_DIR) -> list[Path]:
     start = datetime.combine(day, time.min, tzinfo=UTC)
     end = start + timedelta(days=1)
     written: list[Path] = []
-    with SessionLocal() as db:
+    with session_scope() as db:
         for customer in db.scalars(select(Customer).where(Customer.status == "active")):
             orders = list(
                 db.scalars(

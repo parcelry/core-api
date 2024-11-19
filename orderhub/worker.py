@@ -1,71 +1,155 @@
-"""Background worker: outbox publisher, event consumer and on-hold retry.
+"""Background worker.
 
     python -m orderhub.worker
+
+Runs three things side by side, each in its own thread:
+
+* the outbox publisher (outbox table -> `parcelry.events`)
+* the consumer of the `core.events` queue
+* periodic jobs (reservation retry)
+
+SIGTERM/SIGINT stop all of them; in-flight work is finished first.
 """
 
 import logging
-import os
 import signal
+import sys
 import threading
 import time
 
-from parcelry_common import logging as common_logging
 from parcelry_common.events import Consumer, Publisher
 
-from orderhub import consumers, outbox
-from orderhub.db import SessionLocal
-from orderhub.models import Order
-from orderhub.views.orders import try_reserve
+from orderhub import __version__
+from orderhub.config import get_settings
+from orderhub.db import get_engine
+from orderhub.events import consumer as event_consumer
+from orderhub.events import handlers
+from orderhub.events import publisher as outbox_publisher
+from orderhub.jobs import retry_reservations
+from orderhub.jobs.scheduler import Scheduler
+from orderhub.logging_config import configure_logging
 
 log = logging.getLogger("orderhub.worker")
 
-AMQP_URL = os.environ.get("AMQP_URL", "amqp://guest:guest@localhost:5672/%2F")
-RETRY_EVERY = 30
-
-_running = True
-
-
-def _stop(signum, frame):
-    global _running
-    _running = False
+WORKER_NAME = "core-worker"
+MAX_BACKOFF_SECONDS = 30.0
+SHUTDOWN_TIMEOUT_SECONDS = 25.0
 
 
-def retry_on_hold() -> None:
-    with SessionLocal() as db:
-        for order in db.query(Order).filter(Order.status.in_(["pending", "on_hold"])).limit(200):
-            try_reserve(db, order)
-        db.commit()
+class OutboxThread(threading.Thread):
+    def __init__(self, stop: threading.Event) -> None:
+        super().__init__(name="outbox", daemon=True)
+        self._stop_event = stop
+        self._publisher: Publisher | None = None
+
+    def _close(self) -> None:
+        if self._publisher is not None:
+            try:
+                self._publisher.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self._publisher = None
+
+    def run(self) -> None:
+        settings = get_settings()
+        backoff = 1.0
+        log.info("outbox publisher started", extra={"poll_seconds": settings.outbox_poll_seconds})
+        while not self._stop_event.is_set():
+            try:
+                if self._publisher is None:
+                    self._publisher = Publisher(settings.amqp_url)
+                published = outbox_publisher.publish_pending(self._publisher)
+                backoff = 1.0
+                if published < settings.outbox_batch_size:
+                    self._stop_event.wait(settings.outbox_poll_seconds)
+            except Exception as exc:  # noqa: BLE001
+                log.warning(
+                    "outbox publish failed, retrying",
+                    extra={"error": f"{type(exc).__name__}: {exc}", "retry_in": backoff},
+                )
+                self._close()
+                self._stop_event.wait(backoff)
+                backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+        self._close()
+        log.info("outbox publisher stopped")
 
 
-def _on_event(event) -> None:
-    with SessionLocal() as db:
-        consumers.handle(db, event)
+class ConsumerThread(threading.Thread):
+    def __init__(self, stop: threading.Event) -> None:
+        super().__init__(name="consumer", daemon=True)
+        settings = get_settings()
+        self._stop_event = stop
+        self._consumer = Consumer(
+            settings.amqp_url,
+            queue=event_consumer.QUEUE,
+            bindings=handlers.BINDING_KEYS,
+            handler=event_consumer.on_envelope,
+            max_attempts=settings.consumer_max_deliveries,
+        )
+
+    def shutdown(self) -> None:
+        self._consumer.stop()
+
+    def run(self) -> None:
+        log.info(
+            "consumer started", extra={"queue": event_consumer.QUEUE, "bindings": list(handlers.BINDING_KEYS)}
+        )
+        # run_forever reconnects on its own and returns once stop() was called
+        self._consumer.run_forever()
+        log.info("consumer stopped")
 
 
-def main() -> None:
-    common_logging.setup(os.environ.get("LOG_LEVEL", "INFO"))
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
-    publisher = Publisher(AMQP_URL)
-    consumer = Consumer(AMQP_URL, consumers.QUEUE, consumers.BINDINGS, _on_event)
-    threading.Thread(target=consumer.run_forever, name="consumer", daemon=True).start()
-    last_retry = 0.0
-    log.info("worker started")
-    while _running:
-        try:
-            with SessionLocal() as db:
-                outbox.publish_pending(db, publisher)
-            if time.monotonic() - last_retry > RETRY_EVERY:
-                retry_on_hold()
-                last_retry = time.monotonic()
-        except Exception:
-            log.exception("worker iteration failed")
-            time.sleep(5)
-        time.sleep(1)
-    consumer.stop()
-    publisher.close()
+class SchedulerThread(threading.Thread):
+    def __init__(self, stop: threading.Event) -> None:
+        super().__init__(name="scheduler", daemon=True)
+        settings = get_settings()
+        self.scheduler = Scheduler(stop)
+        self.scheduler.every(settings.reservation_retry_seconds, "retry_reservations", retry_reservations.run, delay=5)
+
+    def run(self) -> None:
+        self.scheduler.run_forever()
+
+
+def main() -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level, WORKER_NAME)
+    log.info("worker starting", extra={"version": __version__})
+
+    stop = threading.Event()
+
+    def _signal(signum, _frame) -> None:
+        log.info("shutdown requested", extra={"signal": signal.Signals(signum).name})
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _signal)
+    signal.signal(signal.SIGINT, _signal)
+
+    consumer = ConsumerThread(stop)
+    threads: list[threading.Thread] = [OutboxThread(stop), consumer, SchedulerThread(stop)]
+    for thread in threads:
+        thread.start()
+
+    exit_code = 0
+    while not stop.is_set():
+        stop.wait(1.0)
+        dead = [thread.name for thread in threads if not thread.is_alive()]
+        if dead and not stop.is_set():
+            log.error("worker thread died, shutting down", extra={"threads": dead})
+            exit_code = 1
+            stop.set()
+
+    consumer.shutdown()
+    deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
+    for thread in threads:
+        thread.join(timeout=max(0.1, deadline - time.monotonic()))
+    stuck = [thread.name for thread in threads if thread.is_alive()]
+    if stuck:
+        log.warning("threads did not stop in time", extra={"threads": stuck})
+        exit_code = 1
+    get_engine().dispose()
     log.info("worker stopped")
+    return exit_code
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
