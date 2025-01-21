@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -22,6 +22,6 @@ COPY orderhub ./orderhub
 LABEL org.opencontainers.image.source=https://github.com/parcelry/core-api \
       org.opencontainers.image.title=core-api
 
-EXPOSE 8080
+EXPOSE 8000
 
-CMD ["uvicorn", "orderhub.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "orderhub.main:app", "--host", "0.0.0.0", "--port", "8000"]
