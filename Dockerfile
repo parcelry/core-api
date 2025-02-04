@@ -19,6 +19,10 @@ COPY alembic.ini .
 COPY alembic ./alembic
 COPY orderhub ./orderhub
 
+RUN groupadd --gid 10001 orderhub \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin orderhub
+USER 10001:10001
+
 LABEL org.opencontainers.image.source=https://github.com/parcelry/core-api \
       org.opencontainers.image.title=core-api
 
