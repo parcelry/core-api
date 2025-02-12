@@ -42,8 +42,10 @@ class Settings(BaseSettings):
 
     outbox_poll_seconds: float = 1.0
     outbox_batch_size: int = 100
+    outbox_retention_days: int = 7
     reservation_retry_seconds: int = 30
     reservation_retry_min_age_seconds: int = 15
+    cleanup_interval_seconds: int = 3600
     consumer_max_deliveries: int = 5
 
     @model_validator(mode="after")

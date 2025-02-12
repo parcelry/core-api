@@ -6,7 +6,7 @@ Runs three things side by side, each in its own thread:
 
 * the outbox publisher (outbox table -> `parcelry.events`)
 * the consumer of the `core.events` queue
-* periodic jobs (reservation retry)
+* periodic jobs (reservation retry, cleanup)
 
 SIGTERM/SIGINT stop all of them; in-flight work is finished first.
 """
@@ -25,7 +25,7 @@ from orderhub.db import get_engine
 from orderhub.events import consumer as event_consumer
 from orderhub.events import handlers
 from orderhub.events import publisher as outbox_publisher
-from orderhub.jobs import retry_reservations
+from orderhub.jobs import cleanup, retry_reservations
 from orderhub.jobs.scheduler import Scheduler
 from orderhub.logging_config import configure_logging
 
@@ -105,6 +105,7 @@ class SchedulerThread(threading.Thread):
         settings = get_settings()
         self.scheduler = Scheduler(stop)
         self.scheduler.every(settings.reservation_retry_seconds, "retry_reservations", retry_reservations.run, delay=5)
+        self.scheduler.every(settings.cleanup_interval_seconds, "cleanup", cleanup.run, delay=60)
 
     def run(self) -> None:
         self.scheduler.run_forever()
