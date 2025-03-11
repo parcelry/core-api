@@ -38,5 +38,5 @@ def handle_event(event_id: str, event_type: str, data: dict) -> bool:
     return True
 
 
-def on_envelope(event) -> None:
-    handle_event(str(event.id), event.type, event.data)
+def on_envelope(envelope) -> None:
+    handle_event(str(envelope.id), envelope.type, envelope.data)

@@ -2,9 +2,10 @@
 
 from functools import lru_cache
 
-from parcelry_common.http import InternalClient, ServiceError
+from parcelry_common.clients import InternalServiceClient
+from parcelry_common.errors import ServiceError
 
-from orderhub.config import get_settings
+from orderhub.config import SERVICE_NAME, get_settings
 
 __all__ = ["InsufficientStock", "ServiceError", "get_inventory_client", "get_shipping_client"]
 
@@ -57,10 +58,10 @@ class ShippingClient:
 @lru_cache
 def get_inventory_client() -> InventoryClient:
     settings = get_settings()
-    return InventoryClient(InternalClient(settings.inventory_url, settings.internal_api_token))
+    return InventoryClient(InternalServiceClient(settings.inventory_url, SERVICE_NAME, "inventory", settings.service_auth_secret))
 
 
 @lru_cache
 def get_shipping_client() -> ShippingClient:
     settings = get_settings()
-    return ShippingClient(InternalClient(settings.shipping_url, settings.internal_api_token))
+    return ShippingClient(InternalServiceClient(settings.shipping_url, SERVICE_NAME, "shipping", settings.service_auth_secret))
