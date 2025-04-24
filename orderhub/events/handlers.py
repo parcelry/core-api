@@ -1,7 +1,8 @@
 """Handlers for events consumed from the `core.events` queue.
 
 Each handler runs inside the consumer's transaction and must be safe to run
-more than once.
+against an order in any status: events from shipping and inventory travel
+through different queues and can overtake each other.
 """
 
 import logging
@@ -17,6 +18,7 @@ from orderhub.models.orders import (
     STATUS_FULFILLING,
     STATUS_SHIPPED,
 )
+from orderhub.services import state
 from orderhub.services.orders import add_timeline, lock_order
 
 log = logging.getLogger(__name__)
@@ -38,10 +40,10 @@ def _load_order(db: Session, data: dict, event_type: str) -> Order | None:
 
 
 def _advance(order: Order, target: str) -> bool:
-    if order.status == STATUS_CANCELLED:
-        return False
-    order.status = target
-    return True
+    if state.can_advance(order.status, target):
+        order.status = target
+        return True
+    return False
 
 
 def _fill_tracking(order: Order, data: dict) -> None:
