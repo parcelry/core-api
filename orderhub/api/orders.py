@@ -11,6 +11,7 @@ from orderhub.db import get_db
 from orderhub.errors import ApiError
 from orderhub.models import OrderEvent
 from orderhub.schemas import CancelIn, OrderEventOut, OrderIn
+from orderhub.services import clients
 from orderhub.services import orders as order_service
 from orderhub.services.serializers import order_to_dict
 
@@ -53,11 +54,23 @@ def list_orders(
 @router.get("/{order_id}")
 def get_order(
     order_id: uuid.UUID,
+    expand: str | None = Query(None),
     principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
 ) -> dict:
     order = order_service.get_order(db, principal, order_id)
     body = order_to_dict(order)
+    if expand and "shipments" in {part.strip() for part in expand.split(",")}:
+        db.commit()
+        try:
+            body["shipments"] = list(clients.get_shipping_client().list_shipments(str(order.id)))
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "could not load shipments",
+                extra={"order_id": str(order.id), "error": f"{type(exc).__name__}: {exc}"},
+            )
+            body["shipments"] = []
+            body["shipments_error"] = "shipping service unavailable"
     return body
 
 
