@@ -10,8 +10,8 @@ from orderhub.auth.deps import Principal, get_principal
 from orderhub.db import get_db
 from orderhub.errors import ApiError
 from orderhub.models import OrderEvent
-from orderhub.schemas import CancelIn, OrderEventOut, OrderIn
-from orderhub.services import clients
+from orderhub.schemas import CancelIn, OrderEventOut, OrderIn, QuoteIn
+from orderhub.services import clients, quotes
 from orderhub.services import orders as order_service
 from orderhub.services.serializers import order_to_dict
 
@@ -49,6 +49,13 @@ def list_orders(
     stmt = order_service.list_orders_query(principal, status=status, q=q, customer_id=customer_id)
     items, total = paginate(db, stmt, page)
     return {"items": [order_to_dict(o) for o in items], "total": total}
+
+
+@router.post("/quote")
+def quote_order(
+    body: QuoteIn, principal: Principal = Depends(get_principal), db: Session = Depends(get_db)
+) -> dict:
+    return quotes.quote(db, principal, body)
 
 
 @router.get("/{order_id}")
