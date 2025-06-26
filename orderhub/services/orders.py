@@ -187,6 +187,7 @@ def attempt_reservation(db: Session, order_id: uuid.UUID) -> str:
         return SKIPPED
     lines = [{"sku": line.sku, "quantity": line.quantity} for line in order.lines]
     customer_id = str(order.customer_id)
+    db.commit()  # do not hold a transaction open across the HTTP call
 
     reservation: dict | None = None
     shortage: list | None = None
