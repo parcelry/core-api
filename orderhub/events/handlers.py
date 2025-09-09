@@ -14,8 +14,10 @@ from sqlalchemy.orm import Session
 from orderhub.models import Order
 from orderhub.models.orders import (
     STATUS_CANCELLED,
+    STATUS_CONFIRMED,
     STATUS_DELIVERED,
     STATUS_FULFILLING,
+    STATUS_ON_HOLD,
     STATUS_SHIPPED,
 )
 from orderhub.services import state
@@ -144,12 +146,38 @@ def on_shipment_exception(db: Session, data: dict) -> None:
     )
 
 
+def on_reservation_expired(db: Session, data: dict) -> None:
+    order = _load_order(db, data, "reservation.expired")
+    if order is None:
+        return
+    reservation_id = str(data.get("reservation_id") or "")
+    if order.status != STATUS_CONFIRMED or (order.reservation_id and order.reservation_id != reservation_id):
+        # Already picked up by shipping (or cancelled, or re-reserved): nothing to undo.
+        log.info(
+            "ignoring reservation.expired",
+            extra={"order_id": str(order.id), "status": order.status, "reservation_id": reservation_id},
+        )
+        return
+    # Stock is free again; park the order so the retry job reserves it afresh.
+    order.status = STATUS_ON_HOLD
+    order.reservation_id = None
+    order.warehouse_code = None
+    add_timeline(
+        db,
+        order,
+        "reservation.expired",
+        "Stock reservation expired before shipment, order put on hold",
+        {"reservation_id": reservation_id},
+    )
+
+
 HANDLERS: dict[str, Handler] = {
     "shipment.created": on_shipment_created,
     "shipment.shipped": on_shipment_shipped,
     "shipment.delivered": on_shipment_delivered,
     "shipment.voided": on_shipment_voided,
     "shipment.exception": on_shipment_exception,
+    "reservation.expired": on_reservation_expired,
 }
 
 BINDING_KEYS = tuple(HANDLERS)
