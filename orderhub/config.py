@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     cleanup_interval_seconds: int = 3600
     consumer_max_deliveries: int = 5
 
+    enable_split_shipments: bool = False
+
     @model_validator(mode="after")
     def _resolve_database_url(self) -> "Settings":
         if not self.database_url:
