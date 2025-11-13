@@ -1,5 +1,6 @@
 """Authentication for /internal/* (calls from other Parcelry services)."""
 
+import hmac
 import logging
 
 from fastapi import Request
@@ -28,7 +29,7 @@ def require_service(request: Request) -> str:
     # sends service JWTs like everyone else.
     static_token = request.headers.get("x-internal-token")
     if static_token is not None:
-        if static_token == settings.internal_api_token:
+        if hmac.compare_digest(static_token.encode(), settings.internal_api_token.encode()):
             log.info("legacy X-Internal-Token used", extra={"path": request.url.path})
             return "legacy"
 
