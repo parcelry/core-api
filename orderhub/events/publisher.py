@@ -36,7 +36,8 @@ def build_envelope(row: OutboxEvent) -> Envelope:
 
 
 def publish_pending(publisher, batch_size: int | None = None) -> int:
-    """Publish unpublished rows, oldest first."""
+    """Publish unpublished rows oldest first. Stops at the first failure so
+    events of one order never overtake each other."""
     limit = batch_size or get_settings().outbox_batch_size
     published = 0
     failure: Exception | None = None
@@ -55,7 +56,7 @@ def publish_pending(publisher, batch_size: int | None = None) -> int:
             except Exception as exc:  # noqa: BLE001
                 row.last_error = f"{type(exc).__name__}: {exc}"[:500]
                 failure = exc
-                continue
+                break
             row.published_at = utcnow()
             row.last_error = None
             published += 1
