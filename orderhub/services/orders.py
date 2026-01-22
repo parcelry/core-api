@@ -24,8 +24,6 @@ from orderhub.services.serializers import order_cancelled_data, order_confirmed_
 
 log = logging.getLogger(__name__)
 
-SPLIT_MIN_LINES = 8
-
 RESERVED = "reserved"
 INSUFFICIENT = "insufficient_stock"
 UNAVAILABLE = "inventory_unavailable"
@@ -141,9 +139,6 @@ def create_order(
         service_level=body.service_level or customer.default_service_level,
         notes=body.notes,
     )
-    if settings.enable_split_shipments and len(priced) >= SPLIT_MIN_LINES:
-        # shipping reads this marker and may split the order across warehouses
-        order.notes = f"{order.notes or ''} [split-eligible]".strip()
     order.lines = [
         OrderLine(
             position=index,
