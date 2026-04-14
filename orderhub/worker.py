@@ -16,6 +16,7 @@ import signal
 import sys
 import threading
 import time
+from pathlib import Path
 
 from parcelry_common.events import Consumer, Publisher
 
@@ -103,9 +104,18 @@ class SchedulerThread(threading.Thread):
     def __init__(self, stop: threading.Event) -> None:
         super().__init__(name="scheduler", daemon=True)
         settings = get_settings()
+        self._heartbeat = Path(settings.worker_heartbeat_file) if settings.worker_heartbeat_file else None
         self.scheduler = Scheduler(stop)
         self.scheduler.every(settings.reservation_retry_seconds, "retry_reservations", retry_reservations.run, delay=5)
         self.scheduler.every(settings.cleanup_interval_seconds, "cleanup", cleanup.run, delay=60)
+        if self._heartbeat is not None:
+            self.scheduler.every(10, "heartbeat", self._touch)
+
+    def _touch(self) -> None:
+        try:
+            self._heartbeat.touch()
+        except OSError:
+            log.debug("could not write heartbeat file", extra={"path": str(self._heartbeat)})
 
     def run(self) -> None:
         self.scheduler.run_forever()

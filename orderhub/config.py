@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     reservation_retry_min_age_seconds: int = 15
     cleanup_interval_seconds: int = 3600
     consumer_max_deliveries: int = 5
+    worker_heartbeat_file: str = "/tmp/orderhub-worker.heartbeat"
 
     enable_split_shipments: bool = False
 
