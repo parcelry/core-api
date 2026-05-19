@@ -124,6 +124,9 @@ def on_shipment_voided(db: Session, data: dict) -> None:
     if order is None:
         return
     # A voided label never rolls the order back; ops re-ship or cancel from the console.
+    if order.status == STATUS_FULFILLING:
+        order.carrier = None
+        order.tracking_number = None
     add_timeline(
         db,
         order,
