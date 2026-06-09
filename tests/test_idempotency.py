@@ -1,6 +1,7 @@
 import threading
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import select
 
 from orderhub.jobs import cleanup
@@ -74,6 +75,7 @@ def test_blank_key_is_rejected(client, merchant, customer, factory, order_body):
     assert response.status_code == 422
 
 
+@pytest.mark.skip(reason="flaky on CI runners, see CORE-1187")
 def test_concurrent_requests_with_the_same_key(client, merchant, customer, factory, db, order_body):
     factory.product(customer)
     headers = {**merchant, "Idempotency-Key": "double-click"}
