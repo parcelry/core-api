@@ -83,6 +83,24 @@ unset and the suite starts a throwaway container (`pcl-core-test-pg`, port
 ruff check .
 ```
 
+## Orders in short
+
+`POST /v1/orders` stores the order as `pending` and asks inventory for a
+reservation straight away:
+
+- reserved: the order becomes `confirmed` and `order.confirmed` is emitted
+- not enough stock: `on_hold`, retried every 30 seconds
+- inventory not reachable: stays `pending`, retried by the same job
+
+Shipping picks up `order.confirmed`, buys a label and reports back with
+`shipment.*` events, which move the order to `fulfilling`, `shipped` and
+`delivered`. Every step is recorded in the order timeline
+(`GET /v1/orders/{id}/events`).
+
+Events are written to the `outbox` table in the same transaction as the
+change they describe; the worker publishes them to the `parcelry.events`
+exchange.
+
 ## Releasing
 
 Tag `vX.Y.Z` on `main`. CI builds `ghcr.io/parcelry/core-api:X.Y.Z`; every
