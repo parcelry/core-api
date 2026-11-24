@@ -51,9 +51,9 @@ def _advance(order: Order, target: str) -> bool:
 def _fill_tracking(order: Order, data: dict) -> None:
     if order.status == STATUS_CANCELLED:
         return
-    if data.get("carrier"):
+    if data.get("carrier") and not order.carrier:
         order.carrier = data["carrier"]
-    if data.get("tracking_number"):
+    if data.get("tracking_number") and not order.tracking_number:
         order.tracking_number = data["tracking_number"]
 
 
