@@ -69,9 +69,15 @@ def _from_bearer(db: Session, token: str) -> Principal:
         user_id = uuid.UUID(str(claims.sub))
     except ValueError as exc:
         raise _unauthorized("invalid token") from exc
-    user = db.get(User, user_id)
-    if user is None or not user.active:
+    row = db.execute(
+        select(User, Customer.status).outerjoin(Customer, Customer.id == User.customer_id).where(User.id == user_id)
+    ).first()
+    if row is None or not row[0].active:
         raise _unauthorized("user is disabled")
+    user, customer_status = row
+    # A token outlives a suspension by up to its TTL, so the customer is checked on every request.
+    if user.customer_id is not None and customer_status != "active":
+        raise ApiError(403, "customer_suspended", "customer account is suspended")
     return Principal(role=user.role, customer_id=user.customer_id, user_id=user.id, email=user.email)
 
 
