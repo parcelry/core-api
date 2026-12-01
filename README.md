@@ -97,6 +97,15 @@ Shipping picks up `order.confirmed`, buys a label and reports back with
 `delivered`. Every step is recorded in the order timeline
 (`GET /v1/orders/{id}/events`).
 
+`cancelled` is final, with one exception. If the carrier already has the
+parcel when an order is cancelled, shipping cannot void the label; the
+`shipment.shipped` or `shipment.delivered` that follows puts the order back
+to `shipped` or `delivered` and adds an `order.reinstated` timeline entry.
+
+`shipment.voided` for a `confirmed` or `fulfilling` order cancels it with
+reason `shipment_voided` and emits `order.cancelled`. For an order that is
+already cancelled, shipped or delivered it only adds a timeline entry.
+
 Events are written to the `outbox` table in the same transaction as the
 change they describe; the worker publishes them to the `parcelry.events`
 exchange.

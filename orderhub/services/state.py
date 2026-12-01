@@ -2,10 +2,14 @@
 
 Statuses only ever move forward along
 pending/on_hold -> confirmed -> fulfilling -> shipped -> delivered.
-``cancelled`` is terminal. Shipment events can arrive late or out of order
-(separate queues, redeliveries), so every transition goes through
-``can_advance`` and stale events are recorded on the timeline without
-touching the status.
+Shipment events can arrive late or out of order (separate queues,
+redeliveries), so every transition goes through ``can_advance`` and stale
+events are recorded on the timeline without touching the status.
+
+``cancelled`` is terminal with one exception: a cancellation that reaches
+shipping after the carrier picked the parcel up cannot be carried out. The
+shipment's ``shipped``/``delivered`` events then reinstate the order
+(``can_reinstate``).
 """
 
 from orderhub.models.orders import (
@@ -35,6 +39,10 @@ def can_advance(current: str, target: str) -> bool:
     if current == STATUS_CANCELLED or target == STATUS_CANCELLED:
         return False
     return _RANK[target] > _RANK[current]
+
+
+def can_reinstate(current: str, target: str) -> bool:
+    return current == STATUS_CANCELLED and target in (STATUS_SHIPPED, STATUS_DELIVERED)
 
 
 def can_cancel(current: str) -> bool:

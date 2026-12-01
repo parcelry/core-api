@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
+from orderhub.events import outbox
 from orderhub.models import Order
 from orderhub.models.orders import (
     STATUS_CANCELLED,
@@ -22,6 +23,9 @@ from orderhub.models.orders import (
 )
 from orderhub.services import state
 from orderhub.services.orders import add_timeline, lock_order
+from orderhub.services.serializers import order_cancelled_data
+
+VOID_CANCEL_REASON = "shipment_voided"
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +50,27 @@ def _advance(order: Order, target: str) -> bool:
         order.status = target
         return True
     return False
+
+
+def _reinstate(db: Session, order: Order, target: str, data: dict) -> bool:
+    """Undo a cancellation that shipping could not carry out: the parcel is with the carrier."""
+    if not state.can_reinstate(order.status, target):
+        return False
+    cancel_reason = order.cancel_reason
+    order.status = target
+    order.cancel_reason = None
+    timeline = {"previous_status": STATUS_CANCELLED, "status": target, "cancel_reason": cancel_reason}
+    if data.get("shipment_id") is not None:
+        timeline["shipment_id"] = data["shipment_id"]
+    add_timeline(
+        db,
+        order,
+        "order.reinstated",
+        f"Cancellation could not be completed: the shipment was already with the carrier, order is {target}",
+        timeline,
+    )
+    db.flush()  # keeps this entry ahead of the shipment entry that follows
+    return True
 
 
 def _fill_tracking(order: Order, data: dict) -> None:
@@ -91,7 +116,7 @@ def on_shipment_shipped(db: Session, data: dict) -> None:
     order = _load_order(db, data, "shipment.shipped")
     if order is None:
         return
-    applied = _advance(order, STATUS_SHIPPED)
+    applied = _advance(order, STATUS_SHIPPED) or _reinstate(db, order, STATUS_SHIPPED, data)
     _fill_tracking(order, data)
     add_timeline(
         db,
@@ -108,7 +133,7 @@ def on_shipment_delivered(db: Session, data: dict) -> None:
     order = _load_order(db, data, "shipment.delivered")
     if order is None:
         return
-    applied = _advance(order, STATUS_DELIVERED)
+    applied = _advance(order, STATUS_DELIVERED) or _reinstate(db, order, STATUS_DELIVERED, data)
     _fill_tracking(order, data)
     add_timeline(
         db,
@@ -123,8 +148,8 @@ def on_shipment_voided(db: Session, data: dict) -> None:
     order = _load_order(db, data, "shipment.voided")
     if order is None:
         return
-    # A voided label never rolls the order back; ops re-ship or cancel from the console.
-    if order.status == STATUS_FULFILLING:
+    previous = order.status
+    if previous == STATUS_FULFILLING:
         order.carrier = None
         order.tracking_number = None
     add_timeline(
@@ -134,6 +159,22 @@ def on_shipment_voided(db: Session, data: dict) -> None:
         f"Shipment label voided: {data.get('reason') or 'no reason given'}",
         _timeline_data(data, "shipment_id", "reason", applied=True),
     )
+    if previous not in (STATUS_CONFIRMED, STATUS_FULFILLING):
+        # Already cancelled (shipping voids in response to order.cancelled), or the parcel is on its way.
+        return
+    # There is one shipment per order and no re-ship, so the order ends here.
+    # Inventory returns the stock when it consumes shipment.voided.
+    db.flush()  # keeps the void entry ahead of the cancellation entry
+    order.status = STATUS_CANCELLED
+    order.cancel_reason = VOID_CANCEL_REASON
+    add_timeline(
+        db,
+        order,
+        "order.cancelled",
+        "Order cancelled: shipment label voided",
+        {"reason": VOID_CANCEL_REASON, "from": previous},
+    )
+    outbox.enqueue(db, "order.cancelled", order_cancelled_data(order, order.reservation_id, VOID_CANCEL_REASON))
 
 
 def on_shipment_exception(db: Session, data: dict) -> None:
